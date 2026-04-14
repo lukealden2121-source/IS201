@@ -1,0 +1,57 @@
+.Header {
+position: center;
+color: white;
+  text-shadow: 
+    -1px -1px 0 #000,  
+     1px -1px 0 #000,
+    -1px  1px 0 #000,
+     1px  1px 0 #000;
+text-align: center;
+background-image: url('../assets/img/A9B6B24E-AED5-4D55-B0AC-4431ECA45390_1_102_o.jpeg');
+background-color: navy;
+font-weight: bold;
+height: 80 px;
+}
+
+.common
+{
+    background-color: rgb(206, 219, 247);
+}
+
+.Top a
+{
+    background-color: grey;
+    text-align: center;
+    padding: 15px;
+    text-decoration: none;
+    color: whitesmoke;
+}
+
+.Top
+{
+ text-align: center;
+ padding: 15px;
+background-color: grey;
+}
+
+.body
+{
+    background-color: rgb(206, 219, 247);
+    font-family: 'Times New Roman', Times, serif;
+    font-style: bold;
+    display: flex;
+    justify-content: center; /* Horizontally centers items */
+    align-items: center;     /* Vertically centers items */
+    min-height: 100vh;       /* Required: makes body at least full screen height */
+    margin: 0;               /* Removes default browser margins */
+    text-align: center;
+    list-style-position: inside;
+    font-size: large;
+    border: #000 solid 5px;
+    
+}
+
+ul, ol {
+  display: table;
+  margin: 0 auto;
+}

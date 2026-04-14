@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kolache Siege</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(#bfe8ff, #eaf7ff 55%, #d9f0c2);
+      color: #1f2a36;
+      overflow: hidden;
+    }
+    #ui {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .panel {
+      background: rgba(255,255,255,0.9);
+      border: 2px solid rgba(0,0,0,0.08);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.12);
+      pointer-events: auto;
+    }
+    .title {
+      font-weight: 800;
+      font-size: 20px;
+      color: #8b3d13;
+    }
+    .small {
+      font-size: 13px;
+      opacity: 0.8;
+    }
+    button {
+      border: none;
+      background: #d36b2c;
+      color: white;
+      padding: 10px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+      margin-left: 6px;
+    }
+    button:hover { filter: brightness(1.05); }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(20, 30, 40, 0.18);
+      z-index: 20;
+    }
+    #card {
+      width: min(620px, calc(100vw - 32px));
+      background: rgba(255,255,255,0.95);
+      border-radius: 24px;
+      padding: 28px;
+      box-shadow: 0 18px 48px rgba(0,0,0,0.22);
+      text-align: center;
+    }
+    h1 {
+      margin: 0 0 8px;
+      color: #8b3d13;
+      font-size: 40px;
+    }
+    h2 {
+      margin: 0 0 18px;
+      font-size: 18px;
+      font-weight: 600;
+      color: #39495d;
+    }
+    ul {
+      text-align: left;
+      max-width: 430px;
+      margin: 16px auto;
+      line-height: 1.55;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div class="panel">
+      <div class="title">🥟 Kolache Siege</div>
+      <div id="stats" class="small"></div>
+    </div>
+    <div class="panel">
+      <button id="restartBtn">Restart Level</button>
+      <button id="nextBtn">Next Level</button>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <div id="card">
+      <h1>🥟 Kolache Siege</h1>
+      <h2>Like Angry Birds, but delicious.</h2>
+      <p>Launch kolaches at mini-figure people and knock them all off the platforms.</p>
+      <ul>
+        <li>Click and drag the kolache back from the slingshot.</li>
+        <li>Release to launch it.</li>
+        <li>Clear all targets to unlock the next level.</li>
+        <li>You get a limited number of kolaches each level.</li>
+      </ul>
+      <button id="startBtn">Start Game</button>
+    </div>
+  </div>
+
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const overlay = document.getElementById('overlay');
+    const stats = document.getElementById('stats');
+    const restartBtn = document.getElementById('restartBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const startBtn = document.getElementById('startBtn');
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const GRAVITY = 0.42;
+    const AIR = 0.999;
+    const BOUNCE = 0.55;
+    const LAUNCH_POWER = 0.24;
+    const GROUND_Y = () => canvas.height - 70;
+    const sling = { x: 145, y: () => canvas.height - 135 };
+
+    let levelIndex = 0;
+    let launched = false;
+    let dragging = false;
+    let gameStarted = false;
+    let wonLevel = false;
+    let lostLevel = false;
+
+    let projectile = null;
+    let kolachesLeft = 0;
+    let structures = [];
+    let targets = [];
+    let particles = [];
+
+    const levels = [
+      {
+        kolaches: 4,
+        platforms: [
+          { x: 630, y: 0, w: 220, h: 16 },
+        ],
+        blocks: [
+          { x: 665, y: 0, w: 18, h: 70 },
+          { x: 790, y: 0, w: 18, h: 70 },
+          { x: 670, y: 0, w: 130, h: 16 }
+        ],
+        people: [
+          { x: 720, y: 0 },
+          { x: 770, y: 0 }
+        ]
+      },
+      {
+        kolaches: 5,
+        platforms: [
+          { x: 610, y: -20, w: 280, h: 16 }
+        ],
+        blocks: [
+          { x: 650, y: 0, w: 20, h: 80 },
+          { x: 740, y: 0, w: 20, h: 80 },
+          { x: 830, y: 0, w: 20, h: 80 },
+          { x: 650, y: 0, w: 200, h: 16 },
+          { x: 695, y: 0, w: 20, h: 65 },
+          { x: 785, y: 0, w: 20, h: 65 }
+        ],
+        people: [
+          { x: 685, y: 0 },
+          { x: 810, y: 0 },
+          { x: 748, y: 0 }
+        ]
+      },
+      {
+        kolaches: 6,
+        platforms: [
+          { x: 590, y: -40, w: 330, h: 16 },
+          { x: 690, y: -145, w: 130, h: 14 }
+        ],
+        blocks: [
+          { x: 620, y: 0, w: 22, h: 90 },
+          { x: 865, y: 0, w: 22, h: 90 },
+          { x: 620, y: 0, w: 267, h: 16 },
+          { x: 700, y: 0, w: 18, h: 92 },
+          { x: 790, y: 0, w: 18, h: 92 },
+          { x: 705, y: 0, w: 98, h: 14 }
+        ],
+        people: [
+          { x: 655, y: 0 },
+          { x: 842, y: 0 },
+          { x: 746, y: -30 },
+          { x: 746, y: 0 }
+        ]
+      },
+      {
+        kolaches: 7,
+        platforms: [
+          { x: 570, y: -10, w: 360, h: 16 },
+          { x: 650, y: -135, w: 190, h: 14 },
+          { x: 700, y: -235, w: 90, h: 12 }
+        ],
+        blocks: [
+          { x: 600, y: 0, w: 20, h: 80 },
+          { x: 880, y: 0, w: 20, h: 80 },
+          { x: 600, y: 0, w: 300, h: 16 },
+          { x: 675, y: 0, w: 18, h: 90 },
+          { x: 807, y: 0, w: 18, h: 90 },
+          { x: 675, y: 0, w: 150, h: 14 },
+          { x: 725, y: 0, w: 16, h: 82 },
+          { x: 760, y: 0, w: 16, h: 82 },
+          { x: 725, y: 0, w: 51, h: 12 }
+        ],
+        people: [
+          { x: 640, y: 0 },
+          { x: 860, y: 0 },
+          { x: 750, y: -10 },
+          { x: 750, y: -105 },
+          { x: 710, y: -10 }
+        ]
+      }
+    ];
+
+    function createProjectile() {
+      projectile = {
+        x: sling.x,
+        y: sling.y(),
+        vx: 0,
+        vy: 0,
+        r: 18,
+        active: true,
+        restingFrames: 0,
+        trail: []
+      };
+      launched = false;
+      dragging = false;
+    }
+
+    function resetLevel() {
+      const level = levels[levelIndex];
+      kolachesLeft = level.kolaches;
+      structures = [];
+      targets = [];
+      particles = [];
+      wonLevel = false;
+      lostLevel = false;
+
+      for (const p of level.platforms) {
+        structures.push({
+          type: 'platform',
+          x: p.x,
+          y: GROUND_Y() + p.y,
+          w: p.w,
+          h: p.h,
+          vx: 0,
+          vy: 0,
+          angle: 0,
+          angVel: 0,
+          dynamic: false,
+          color: '#7a553b'
+        });
+      }
+
+      for (const b of level.blocks) {
+        structures.push({
+          type: 'block',
+          x: b.x,
+          y: GROUND_Y() - b.h + b.y,
+          w: b.w,
+          h: b.h,
+          vx: 0,
+          vy: 0,
+          angle: 0,
+          angVel: 0,
+          dynamic: true,
+          grounded: false,
+          color: Math.random() > 0.5 ? '#caa26f' : '#b88e58'
+        });
+      }
+
+      for (const t of level.people) {
+        targets.push({
+          x: t.x,
+          y: GROUND_Y() - 34 + t.y,
+          vx: 0,
+          vy: 0,
+          r: 16,
+          alive: true,
+          grounded: false,
+          wobble: Math.random() * Math.PI * 2
+        });
+      }
+
+      createProjectile();
+    }
+
+    function nextLevel() {
+      if (levelIndex < levels.length - 1) {
+        levelIndex++;
+        resetLevel();
+      } else {
+        overlay.style.display = 'flex';
+        document.getElementById('card').innerHTML = `
+          <h1>🎉 You Won!</h1>
+          <h2>You defeated every mini-figure with a heroic barrage of kolaches.</h2>
+          <p>Want another round?</p>
+          <button id="playAgainBtn">Play Again</button>
+        `;
+        document.getElementById('playAgainBtn').onclick = () => {
+          levelIndex = 0;
+          resetLevel();
+          overlay.style.display = 'none';
+          restoreIntroCard(false);
+        };
+      }
+    }
+
+    function restoreIntroCard(showOverlay = true) {
+      document.getElementById('card').innerHTML = `
+        <h1>🥟 Kolache Siege</h1>
+        <h2>Like Angry Birds, but delicious.</h2>
+        <p>Launch kolaches at mini-figure people and knock them all off the platforms.</p>
+        <ul>
+          <li>Click and drag the kolache back from the slingshot.</li>
+          <li>Release to launch it.</li>
+          <li>Clear all targets to unlock the next level.</li>
+          <li>You get a limited number of kolaches each level.</li>
+        </ul>
+        <button id="startBtn">Start Game</button>
+      `;
+      document.getElementById('startBtn').onclick = () => {
+        gameStarted = true;
+        overlay.style.display = 'none';
+      };
+      overlay.style.display = showOverlay ? 'flex' : 'none';
+    }
+
+    function spawnCrumbs(x, y, color = '#e8b16d', count = 10) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x,
+          y,
+          vx: (Math.random() - 0.5) * 5,
+          vy: -Math.random() * 4,
+          life: 40 + Math.random() * 20,
+          color,
+          size: 2 + Math.random() * 4
+        });
+      }
+    }
+
+    function rectCircleHit(rect, circle) {
+      const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
+      const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
+      const dx = circle.x - closestX;
+      const dy = circle.y - closestY;
+      return dx * dx + dy * dy < circle.r * circle.r;
+    }
+
+    function applyProjectilePhysics() {
+      if (!projectile || !projectile.active) return;
+
+      if (!dragging && launched) {
+        projectile.vy += GRAVITY;
+        projectile.vx *= AIR;
+        projectile.vy *= AIR;
+        projectile.x += projectile.vx;
+        projectile.y += projectile.vy;
+
+        projectile.trail.push({ x: projectile.x, y: projectile.y });
+        if (projectile.trail.length > 18) projectile.trail.shift();
+
+        if (projectile.y + projectile.r >= GROUND_Y()) {
+          projectile.y = GROUND_Y() - projectile.r;
+          projectile.vy *= -BOUNCE;
+          projectile.vx *= 0.8;
+          if (Math.abs(projectile.vy) < 1.5) projectile.vy = 0;
+        }
+
+        if (projectile.x - projectile.r < 0) {
+          projectile.x = projectile.r;
+          projectile.vx *= -0.5;
+        }
+        if (projectile.x + projectile.r > canvas.width) {
+          projectile.x = canvas.width - projectile.r;
+          projectile.vx *= -0.5;
+        }
+
+        const speed = Math.hypot(projectile.vx, projectile.vy);
+        if (speed < 0.5 && projectile.y + projectile.r >= GROUND_Y() - 1) {
+          projectile.restingFrames++;
+        } else {
+          projectile.restingFrames = 0;
+        }
+
+        for (const s of structures) {
+          if (!s.dynamic) continue;
+          if (rectCircleHit(s, projectile)) {
+            const impact = Math.max(3.5, Math.hypot(projectile.vx, projectile.vy));
+            const dirX = s.x + s.w / 2 < projectile.x ? -1 : 1;
+            s.vx += dirX * impact * 0.45;
+            s.vy -= impact * 0.24;
+            s.angVel += dirX * impact * 0.016;
+            projectile.vx *= 0.78;
+            projectile.vy *= -0.15;
+            spawnCrumbs(projectile.x, projectile.y, '#d29152', 7);
+          }
+        }
+
+        for (const t of targets) {
+          if (!t.alive) continue;
+          const dx = projectile.x - t.x;
+          const dy = projectile.y - t.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < projectile.r + t.r) {
+            const hitForce = Math.max(5, Math.hypot(projectile.vx, projectile.vy));
+            t.vx += projectile.vx * 0.65;
+            t.vy += projectile.vy * 0.5 - 3.5;
+            projectile.vx *= 0.62;
+            projectile.vy *= 0.62;
+            if (hitForce > 5.5) {
+              t.alive = false;
+              spawnCrumbs(t.x, t.y, '#ff6e6e', 18);
+            } else {
+              spawnCrumbs(t.x, t.y, '#5fb3ff', 10);
+            }
+          }
+        }
+
+        if (
+          projectile.restingFrames > 45 ||
+          projectile.x > canvas.width + 120 ||
+          projectile.x < -120 ||
+          projectile.y > canvas.height + 120
+        ) {
+          projectile.active = false;
+          setTimeout(() => {
+            if (!wonLevel && kolachesLeft > 0) createProjectile();
+          }, 250);
+        }
+      }
+    }
+
+    function applyStructurePhysics() {
+      for (const s of structures) {
+        if (!s.dynamic) continue;
+        s.vy += GRAVITY;
+        s.vx *= 0.992;
+        s.vy *= 0.992;
+        s.angVel *= 0.992;
+        s.x += s.vx;
+        s.y += s.vy;
+        s.angle += s.angVel;
+
+        if (s.y + s.h >= GROUND_Y()) {
+          s.y = GROUND_Y() - s.h;
+          s.vy *= -0.2;
+          s.vx *= 0.92;
+          if (Math.abs(s.vy) < 0.4) s.vy = 0;
+        }
+
+        for (const p of structures) {
+          if (p.type !== 'platform' || s === p) continue;
+          if (
+            s.x + s.w > p.x && s.x < p.x + p.w &&
+            s.y + s.h >= p.y && s.y + s.h <= p.y + p.h + 18 &&
+            s.vy >= 0
+          ) {
+            s.y = p.y - s.h;
+            s.vy = 0;
+          }
+        }
+      }
+    }
+
+    function applyTargetPhysics() {
+      for (const t of targets) {
+        if (!t.alive) continue;
+
+        t.wobble += 0.08;
+        t.vy += GRAVITY;
+        t.vx *= 0.991;
+        t.vy *= 0.991;
+        t.x += t.vx;
+        t.y += t.vy;
+
+        let supported = false;
+
+        if (t.y + t.r >= GROUND_Y()) {
+          t.y = GROUND_Y() - t.r;
+          t.vy = 0;
+          supported = true;
+        }
+
+        for (const p of structures) {
+          if (p.type !== 'platform' && p.type !== 'block') continue;
+          if (
+            t.x + t.r > p.x && t.x - t.r < p.x + p.w &&
+            t.y + t.r >= p.y && t.y + t.r <= p.y + 18 &&
+            t.vy >= 0
+          ) {
+            t.y = p.y - t.r;
+            t.vy = 0;
+            supported = true;
+          }
+        }
+
+        const destabilized = Math.abs(t.vx) > 2.8 || Math.abs(t.vy) > 3.2;
+        if (destabilized && !supported) {
+          t.alive = false;
+          spawnCrumbs(t.x, t.y, '#ff6e6e', 14);
+          continue;
+        }
+
+        if (!supported && (t.y > canvas.height + 100 || Math.abs(t.vx) > 7)) {
+          t.alive = false;
+          spawnCrumbs(t.x, t.y, '#ff6e6e', 14);
+        }
+
+        if (t.x < -60 || t.x > canvas.width + 60) {
+          t.alive = false;
+          spawnCrumbs(t.x, t.y, '#ff6e6e', 14);
+        }
+      }
+    }
+
+    function updateParticles() {
+      for (const p of particles) {
+        p.vy += 0.12;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+      }
+      particles = particles.filter(p => p.life > 0);
+    }
+
+    function checkState() {
+      const alive = targets.filter(t => t.alive).length;
+      if (alive === 0 && !wonLevel) {
+        wonLevel = true;
+      }
+      if (alive > 0 && kolachesLeft === 0 && projectile && !projectile.active && !wonLevel) {
+        lostLevel = true;
+      }
+    }
+
+    function drawSky() {
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, '#bfe8ff');
+      grad.addColorStop(0.6, '#e9f8ff');
+      grad.addColorStop(1, '#d7efbd');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      for (let i = 0; i < 4; i++) {
+        const x = 120 + i * 260 + Math.sin(Date.now() / 3000 + i) * 18;
+        const y = 80 + (i % 2) * 30;
+        cloud(x, y, 0.9 + i * 0.08);
+      }
+    }
+
+    function cloud(x, y, s) {
+      ctx.beginPath();
+      ctx.arc(x, y, 22 * s, 0, Math.PI * 2);
+      ctx.arc(x + 24 * s, y - 10 * s, 26 * s, 0, Math.PI * 2);
+      ctx.arc(x + 50 * s, y, 24 * s, 0, Math.PI * 2);
+      ctx.arc(x + 20 * s, y + 10 * s, 28 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawGround() {
+      ctx.fillStyle = '#85b95a';
+      ctx.fillRect(0, GROUND_Y(), canvas.width, canvas.height - GROUND_Y());
+      ctx.fillStyle = '#6ca047';
+      for (let i = 0; i < canvas.width; i += 24) {
+        ctx.fillRect(i, GROUND_Y(), 12, 8 + Math.sin(i * 0.03) * 3);
+      }
+    }
+
+    function drawSling() {
+      const sy = sling.y();
+      ctx.strokeStyle = '#6b3d20';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sling.x - 16, sy + 50);
+      ctx.lineTo(sling.x - 16, sy - 20);
+      ctx.moveTo(sling.x + 16, sy + 50);
+      ctx.lineTo(sling.x + 16, sy - 20);
+      ctx.stroke();
+
+      if (projectile && !launched) {
+        ctx.strokeStyle = '#2c2c2c';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(sling.x - 14, sy - 8);
+        ctx.lineTo(projectile.x, projectile.y);
+        ctx.lineTo(sling.x + 14, sy - 8);
+        ctx.stroke();
+      }
+    }
+
+    function drawAimGuide() {
+      if (!projectile || launched) return;
+      const powerX = sling.x - projectile.x;
+      const powerY = sling.y() - projectile.y;
+      let guideX = projectile.x;
+      let guideY = projectile.y;
+      let guideVX = powerX * LAUNCH_POWER;
+      let guideVY = powerY * LAUNCH_POWER;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(60, 60, 60, 0.45)';
+      for (let i = 0; i < 28; i++) {
+        guideVY += GRAVITY;
+        guideVX *= 0.995;
+        guideVY *= 0.995;
+        guideX += guideVX;
+        guideY += guideVY;
+        if (i % 2 === 0) {
+          ctx.beginPath();
+          ctx.arc(guideX, guideY, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawKolache(p) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      const angle = launched ? Math.atan2(p.vy, p.vx) : 0;
+      ctx.rotate(angle * 0.25);
+      ctx.fillStyle = '#d79a59';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.r + 4, p.r, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a7552d';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.r - 2, p.r - 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f0c27f';
+      ctx.beginPath();
+      ctx.ellipse(-3, -3, p.r - 6, p.r - 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawBlock(b) {
+      ctx.save();
+      ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+      ctx.rotate(b.angle);
+      ctx.fillStyle = b.color;
+      ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+      ctx.strokeStyle = 'rgba(80, 50, 20, 0.5)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h);
+      ctx.restore();
+    }
+
+    function drawPlatform(p) {
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = '#5f402c';
+      ctx.fillRect(p.x, p.y + p.h - 4, p.w, 4);
+    }
+
+    function drawPerson(t) {
+      if (!t.alive) return;
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      const lean = Math.max(-0.5, Math.min(0.5, t.vx * 0.08 + Math.sin(t.wobble) * 0.06));
+      ctx.rotate(lean);
+
+      ctx.fillStyle = '#ffcf9c';
+      ctx.beginPath();
+      ctx.arc(0, -16, 9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#202a35';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(0, 12);
+      ctx.moveTo(0, -2);
+      ctx.lineTo(-10, 8);
+      ctx.moveTo(0, -2);
+      ctx.lineTo(10, 8);
+      ctx.moveTo(0, 12);
+      ctx.lineTo(-8, 26);
+      ctx.moveTo(0, 12);
+      ctx.lineTo(8, 26);
+      ctx.stroke();
+
+      ctx.fillStyle = '#4d89ff';
+      ctx.fillRect(-6, -6, 12, 14);
+
+      ctx.restore();
+    }
+
+    function drawParticles() {
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / 60);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawTextCenter(text, y, size = 42) {
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.font = `800 ${size}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.fillText(text, canvas.width / 2 + 2, y + 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(text, canvas.width / 2, y);
+    }
+
+    function updateUI() {
+      const remainingTargets = targets.filter(t => t.alive).length;
+      stats.textContent = `Level ${levelIndex + 1}/${levels.length} • Targets Left: ${remainingTargets} • Kolaches Left: ${kolachesLeft}`;
+      nextBtn.disabled = !wonLevel;
+      nextBtn.style.opacity = wonLevel ? '1' : '0.55';
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      drawSky();
+      drawGround();
+
+      if (gameStarted) {
+        applyProjectilePhysics();
+        applyStructurePhysics();
+        applyTargetPhysics();
+        updateParticles();
+        checkState();
+      }
+
+      drawSling();
+
+      for (const s of structures) {
+        if (s.type === 'platform') drawPlatform(s);
+      }
+      for (const s of structures) {
+        if (s.type === 'block') drawBlock(s);
+      }
+      for (const t of targets) drawPerson(t);
+      if (projectile && projectile.active && projectile.trail && projectile.trail.length) {
+        for (let i = 0; i < projectile.trail.length; i++) {
+          const pt = projectile.trail[i];
+          ctx.globalAlpha = (i + 1) / projectile.trail.length * 0.35;
+          ctx.fillStyle = '#c67d43';
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+      drawAimGuide();
+      if (projectile && projectile.active) drawKolache(projectile);
+      drawParticles();
+
+      if (wonLevel) {
+        drawTextCenter('Level Cleared!', 130, 44);
+        ctx.font = '700 22px Arial';
+        ctx.fillText('Click Next Level', canvas.width / 2, 170);
+      } else if (lostLevel) {
+        drawTextCenter('Out of Kolaches!', 130, 44);
+        ctx.font = '700 22px Arial';
+        ctx.fillText('Click Restart Level', canvas.width / 2, 170);
+      }
+
+      updateUI();
+    }
+
+    function getMousePos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (!gameStarted || !projectile || !projectile.active || launched) return;
+      const m = getMousePos(e);
+      const d = Math.hypot(m.x - projectile.x, m.y - projectile.y);
+      if (d <= projectile.r + 12) dragging = true;
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (!dragging || !projectile) return;
+      const m = getMousePos(e);
+      const dx = m.x - sling.x;
+      const dy = m.y - sling.y();
+      const maxPull = 95;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxPull) {
+        projectile.x = sling.x + (dx / dist) * maxPull;
+        projectile.y = sling.y() + (dy / dist) * maxPull;
+      } else {
+        projectile.x = m.x;
+        projectile.y = m.y;
+      }
+    });
+
+    function releaseProjectile() {
+      if (!dragging || !projectile) return;
+      dragging = false;
+      launched = true;
+      const powerX = sling.x - projectile.x;
+      const powerY = sling.y() - projectile.y;
+      projectile.vx = powerX * LAUNCH_POWER;
+      projectile.vy = powerY * LAUNCH_POWER;
+      kolachesLeft = Math.max(0, kolachesLeft - 1);
+    }
+
+    canvas.addEventListener('mouseup', releaseProjectile);
+    canvas.addEventListener('mouseleave', releaseProjectile);
+
+    restartBtn.addEventListener('click', () => {
+      resetLevel();
+      gameStarted = true;
+      overlay.style.display = 'none';
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if (wonLevel) {
+        gameStarted = true;
+        overlay.style.display = 'none';
+        nextLevel();
+      }
+    });
+
+    startBtn.addEventListener('click', () => {
+      gameStarted = true;
+      overlay.style.display = 'none';
+    });
+
+    restoreIntroCard(true);
+    resetLevel();
+    animate();
+  </script>
+</body>
+</html>
